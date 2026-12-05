@@ -589,6 +589,57 @@ describe("Terncy WS07 variants", () => {
     });
 });
 
+function colorTempBounds(model: string) {
+    const light = resolvedExposes(getDefinition(model)).find((expose) => expose.type === "light");
+    const feature = light.features.find((item) => item.property === "color_temp");
+    return {min: feature.value_min, max: feature.value_max};
+}
+
+describe("Terncy A6 lights", () => {
+    it("matches template lights only with manufacturer Xiaoyan", async () => {
+        for (const model of ["DL002", "CL002", "CL004", "ML001"]) {
+            expect((await findByDevice(dimmer(model)))?.model).toBe(model);
+            expect((await findByDevice(dimmer(model, "Other")))?.model).not.toBe(model);
+        }
+        expect((await findByDevice(dimmer("TERNCY-LT01", "Other")))?.model).toBe("TERNCY-LT01");
+        expect((await findByDevice(dimmer("TERNCY-LT02")))?.model).toBe("TERNCY-LT02");
+    });
+
+    it("uses template mired ranges and withholds current calibration", () => {
+        expect(colorTempBounds("DL002")).toEqual({min: 151, max: 500});
+        expect(colorTempBounds("CL002")).toEqual({min: 153, max: 357});
+        expect(colorTempBounds("CL004")).toEqual({min: 153, max: 370});
+        expect(colorTempBounds("ML001")).toEqual({min: 156, max: 400});
+        expect(colorTempBounds("TERNCY-LT01")).toEqual({min: 150, max: 500});
+        for (const model of ["DL002", "CL002", "CL004", "ML001", "TERNCY-LT01", "TERNCY-LT02"]) {
+            const properties = resolvedExposes(getDefinition(model)).map((expose) => expose.property);
+            expect(properties).not.toContain("rated_max_current_ma");
+            expect(properties).not.toContain("startup_depth_calibration");
+            expect(properties).not.toContain("color_temperature_range_min_kelvin");
+        }
+        expect(resolvedExposes(getDefinition("CL004")).map((expose) => expose.property)).toEqual(
+            expect.arrayContaining(["color_temperature_io_reversed", "light_up_curve"]),
+        );
+        expect(resolvedExposes(getDefinition("DL002")).map((expose) => expose.property)).not.toContain("light_up_curve");
+        const lt02 = resolvedExposes(getDefinition("TERNCY-LT02")).find((expose) => expose.type === "light");
+        expect(lt02.features.map((feature) => feature.property)).toEqual(["state", "brightness"]);
+    });
+
+    it("writes CL004 light-up curve with manufacturer code 0x1228", async () => {
+        const definition = getDefinition("CL004");
+        const device = dimmer("CL004");
+        const endpoint = device.getEndpoint(1);
+        const converter = definition.toZigbee.find((candidate) => candidate.key?.includes("light_up_curve"));
+        const meta = {state: {}, device, mapped: definition} as Parameters<NonNullable<Tz.Converter["convertSet"]>>[3];
+        await converter.convertSet(endpoint, "light_up_curve", "uniform", meta);
+        expect(endpoint.write).toHaveBeenCalledWith(
+            "terncyDimmerLightEffect",
+            {xyLightUpCurve: 1},
+            {manufacturerCode: 0x1228, disableDefaultResponse: false},
+        );
+    });
+});
+
 describe("Terncy relay disable", () => {
     const relayModels: [string, number][] = [
         ["TERNCY-WS01-S1", 1],

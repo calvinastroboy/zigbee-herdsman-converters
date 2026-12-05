@@ -975,6 +975,38 @@ function dim004ColorTempControls() {
     };
 }
 
+function xiaoyanTemplateLight(args: {
+    model: string;
+    description: string;
+    colorTempRange: [number, number];
+    curveAndIo: boolean;
+}): DefinitionWithExtend {
+    // UNVERIFIED: nothing hardware-verified for this model; the mired range is a gateway-template default (L3). Confirm with colorTempPhysicalMin/Max interview.
+    // UNVERIFIED: FCCD 0x0002 is declared uint32 because templates say u32; only DIM002 fw267 was measured (L1/L3).
+    // Follow-up needing hardware tests, not exposed: rated_max_current_ma, startup_depth_calibration, and color_temperature_range_*.
+    const controls = args.curveAndIo
+        ? xiaoyanColorTempDimmerControls({
+              ratedCurrent: false,
+              startupDepth: false,
+              colorTempRange: false,
+              ioReversed: true,
+              lightUpCurve: true,
+              readback: {ratedCurrent: false, minLevel: false},
+              // UNVERIFIED on this model: the write path was verified on DIM002 only (L1/L3)
+              ioReversedDescription: "Reverse the cool and warm white output IO mapping; requires firmware that has FCCD 0x0005",
+              lightUpCurveDescription: "Light-up curve; requires firmware that has FCCD 0x0007",
+          })
+        : {};
+    return {
+        fingerprint: [{modelID: args.model, manufacturerName: "Xiaoyan"}],
+        model: args.model,
+        vendor: "TERNCY",
+        description: args.description,
+        ...controls,
+        extend: xiaoyanColorTempDimmerExtend(Zcl.DataType.UINT32, args.colorTempRange),
+    };
+}
+
 function wsDisabledRelayExposes(endpoint: string) {
     return [
         e
@@ -1512,5 +1544,29 @@ export const definitions: DefinitionWithExtend[] = [
         description: "Beevon ceiling light",
         ota: true,
         extend: [m.light({colorTemp: {range: [50, 500]}, powerOnBehavior: false, effect: false})],
+    },
+    // UNVERIFIED on DL002 (L3). Firmware index: "LED driver light (new)". Older template range 1–500 is ignored.
+    xiaoyanTemplateLight({model: "DL002", description: "Color temperature downlight", colorTempRange: [151, 500], curveAndIo: false}),
+    // UNVERIFIED: product name/brand (firmware index OEM code CL001–CL004; CL001 is Beevon) (L4)
+    xiaoyanTemplateLight({model: "CL002", description: "Color temperature ceiling light", colorTempRange: [153, 357], curveAndIo: false}),
+    // UNVERIFIED on CL004 (L3). Same OEM family as CL002.
+    xiaoyanTemplateLight({model: "CL004", description: "Color temperature ceiling light", colorTempRange: [153, 370], curveAndIo: true}),
+    // UNVERIFIED: product name from firmware index "磁吸燈" (magnetic light) (L4)
+    xiaoyanTemplateLight({model: "ML001", description: "Color temperature magnetic track light", colorTempRange: [156, 400], curveAndIo: false}),
+    {
+        zigbeeModel: ["TERNCY-LT01"],
+        model: "TERNCY-LT01",
+        vendor: "TERNCY",
+        description: "Color temperature light",
+        // UNVERIFIED: two templates, deviceId 0x010C and 0x0220, no FCCC/FCCD and no mired range (L3). m.light requires a range, so this uses the ZHC default [150, 500].
+        extend: [m.light({colorTemp: {range: [150, 500], startup: false}, configureReporting: true, effect: false, powerOnBehavior: false})],
+    },
+    {
+        zigbeeModel: ["TERNCY-LT02"],
+        model: "TERNCY-LT02",
+        vendor: "TERNCY",
+        description: "Dimmable light",
+        // UNVERIFIED: deviceId 0x0101 dimmable light, no colour cluster (L3)
+        extend: [m.light({configureReporting: true, effect: false, powerOnBehavior: false})],
     },
 ];
