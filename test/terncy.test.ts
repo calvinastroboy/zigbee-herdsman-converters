@@ -561,6 +561,20 @@ describe("Terncy WS01-AU and WS09", () => {
     });
 });
 
+describe("Terncy WS03", () => {
+    it("matches relay and key-only endpoints", async () => {
+        await expectWallSwitch("TERNCY-WS03-D1", ["l1"], ["l2", "l3"]);
+        await expectWallSwitch("TERNCY-WS03-D2", ["l1", "l2"], ["l3"]);
+        await expectWallSwitch("TERNCY-WS03-D3", ["l1", "l2", "l3"]);
+        await expectWallSwitch("TERNCY-WS03-S1", ["l1"], ["l2", "l3"]);
+        await expectWallSwitch("TERNCY-WS03-S2", ["l1", "l2"], ["l3"]);
+        await expectWallSwitch("TERNCY-WS03-S3", ["l1", "l2", "l3"]);
+        expect(getDefinition("TERNCY-WS03-D1").description).toBe("3-key neutral wall switch (1 relay)");
+        expect(getDefinition("TERNCY-WS03-D2").description).toBe("3-key neutral wall switch (2 relay)");
+        expect(getDefinition("TERNCY-WS03-S3").description).toBe("3-gang no-neutral wall switch");
+    });
+});
+
 describe("Terncy relay disable", () => {
     const relayModels: [string, number][] = [
         ["TERNCY-WS01-S1", 1],

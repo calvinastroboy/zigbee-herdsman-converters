@@ -1273,6 +1273,52 @@ export const definitions: DefinitionWithExtend[] = [
         ...wallSwitchDefinition({model: "TERNCY-WS09-D3", neutral: true, relayEndpoints: ["l1", "l2", "l3"], family: "ws07"}),
     },
     {
+        // UNVERIFIED: click frames from key-only endpoints l2 and l3 (L3)
+        ...wallSwitchDefinition({
+            model: "TERNCY-WS03-D1",
+            neutral: true,
+            relayEndpoints: ["l1"],
+            keyEndpoints: ["l2", "l3"],
+            family: "ws07",
+        }),
+    },
+    {
+        // UNVERIFIED: click frames from key-only endpoint l3 (L3)
+        ...wallSwitchDefinition({
+            model: "TERNCY-WS03-D2",
+            neutral: true,
+            relayEndpoints: ["l1", "l2"],
+            keyEndpoints: ["l3"],
+            family: "ws07",
+        }),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS03-D3", neutral: true, relayEndpoints: ["l1", "l2", "l3"], family: "ws07"}),
+    },
+    {
+        // UNVERIFIED: click frames from key-only endpoints l2 and l3 (L3)
+        ...wallSwitchDefinition({
+            model: "TERNCY-WS03-S1",
+            neutral: false,
+            relayEndpoints: ["l1"],
+            keyEndpoints: ["l2", "l3"],
+            family: "ws07",
+        }),
+    },
+    {
+        // UNVERIFIED: click frames from key-only endpoint l3 (L3). Latest template has no attr 0x28; 0x28 is unused.
+        ...wallSwitchDefinition({
+            model: "TERNCY-WS03-S2",
+            neutral: false,
+            relayEndpoints: ["l1", "l2"],
+            keyEndpoints: ["l3"],
+            family: "ws07",
+        }),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS03-S3", neutral: false, relayEndpoints: ["l1", "l2", "l3"], family: "ws07"}),
+    },
+    {
         zigbeeModel: ["DL001"],
         model: "DL001",
         vendor: "TERNCY",
