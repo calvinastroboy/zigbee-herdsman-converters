@@ -575,6 +575,20 @@ describe("Terncy WS03", () => {
     });
 });
 
+describe("Terncy WS07 variants", () => {
+    it("matches D1, D2, S1, S2 and S3 without duplicating D3", async () => {
+        await expectWallSwitch("TERNCY-WS07-D1", ["l1"], ["l2"]);
+        await expectWallSwitch("TERNCY-WS07-D2", ["l1", "l2"]);
+        await expectWallSwitch("TERNCY-WS07-S1", ["l1"], ["l2"]);
+        await expectWallSwitch("TERNCY-WS07-S2", ["l1", "l2"]);
+        await expectWallSwitch("TERNCY-WS07-S3", ["l1", "l2", "l3"]);
+        expect(definitions.filter((candidate) => candidate.model === "TERNCY-WS07-D3")).toHaveLength(1);
+        expect(getDefinition("TERNCY-WS07-D1").description).toBe("2-key neutral wall switch (1 relay)");
+        expect(getDefinition("TERNCY-WS07-D2").description).toBe("2-gang neutral wall switch");
+        expect(getDefinition("TERNCY-WS07-S3").description).toBe("3-gang no-neutral wall switch");
+    });
+});
+
 describe("Terncy relay disable", () => {
     const relayModels: [string, number][] = [
         ["TERNCY-WS01-S1", 1],

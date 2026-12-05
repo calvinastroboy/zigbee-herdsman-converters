@@ -1319,6 +1319,36 @@ export const definitions: DefinitionWithExtend[] = [
         ...wallSwitchDefinition({model: "TERNCY-WS03-S3", neutral: false, relayEndpoints: ["l1", "l2", "l3"], family: "ws07"}),
     },
     {
+        // UNVERIFIED: click frames from key-only endpoint l2 (L3)
+        ...wallSwitchDefinition({
+            model: "TERNCY-WS07-D1",
+            neutral: true,
+            relayEndpoints: ["l1"],
+            keyEndpoints: ["l2"],
+            family: "ws07",
+        }),
+    },
+    {
+        // UNVERIFIED: FCCC 0x2D uint8 default 5, meaning unknown; ignored (L3)
+        ...wallSwitchDefinition({model: "TERNCY-WS07-D2", neutral: true, relayEndpoints: ["l1", "l2"], family: "ws07"}),
+    },
+    {
+        // UNVERIFIED: click frames from key-only endpoint l2 (L3)
+        ...wallSwitchDefinition({
+            model: "TERNCY-WS07-S1",
+            neutral: false,
+            relayEndpoints: ["l1"],
+            keyEndpoints: ["l2"],
+            family: "ws07",
+        }),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS07-S2", neutral: false, relayEndpoints: ["l1", "l2"], family: "ws07"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS07-S3", neutral: false, relayEndpoints: ["l1", "l2", "l3"], family: "ws07"}),
+    },
+    {
         zigbeeModel: ["DL001"],
         model: "DL001",
         vendor: "TERNCY",
