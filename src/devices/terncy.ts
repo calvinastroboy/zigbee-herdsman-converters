@@ -1569,4 +1569,18 @@ export const definitions: DefinitionWithExtend[] = [
         // UNVERIFIED: deviceId 0x0101 dimmable light, no colour cluster (L3)
         extend: [m.light({configureReporting: true, effect: false, powerOnBehavior: false})],
     },
+    // UNVERIFIED on DIM001 (L3). OEM code. Rated current is not exposed. Early placeholder range 1–500 is ignored.
+    xiaoyanTemplateLight({model: "DIM001", description: "Color temperature dimmer", colorTempRange: [100, 500], curveAndIo: true}),
+    // UNVERIFIED: product name; firmware index says 智能溫控面板 but the descriptor is a colour-temperature light, not a thermostat (L3/L4)
+    xiaoyanTemplateLight({model: "MT001", description: "Color temperature panel light", colorTempRange: [142, 625], curveAndIo: true}),
+    // UNVERIFIED: product name; same family as MT001 (L3)
+    xiaoyanTemplateLight({model: "MT003", description: "Color temperature panel light", colorTempRange: [166, 370], curveAndIo: true}),
+    // UNVERIFIED: product name; firmware index says MT001 OEM (L4)
+    xiaoyanTemplateLight({model: "TWJH1", description: "Color temperature panel light", colorTempRange: [142, 625], curveAndIo: true}),
+    // UNVERIFIED: product name; OEM family, wattage unknown so it is omitted (L3)
+    xiaoyanTemplateLight({model: "ING7W01", description: "Color temperature light", colorTempRange: [153, 370], curveAndIo: true}),
+    // UNVERIFIED: product name; differs from ING7W01 only by modelID (L3)
+    xiaoyanTemplateLight({model: "ING9W01", description: "Color temperature light", colorTempRange: [153, 370], curveAndIo: true}),
+    // UNVERIFIED: product name bulb from firmware strings (L4). Older template range 142–625 is ignored.
+    xiaoyanTemplateLight({model: "LB001", description: "Color temperature bulb", colorTempRange: [153, 370], curveAndIo: true}),
 ];

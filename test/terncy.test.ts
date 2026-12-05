@@ -640,6 +640,28 @@ describe("Terncy A6 lights", () => {
     });
 });
 
+describe("Terncy A7 lights", () => {
+    it("matches every model only with manufacturer Xiaoyan", async () => {
+        for (const model of ["DIM001", "MT001", "MT003", "TWJH1", "ING7W01", "ING9W01", "LB001"]) {
+            expect((await findByDevice(dimmer(model)))?.model).toBe(model);
+            expect((await findByDevice(dimmer(model, "Other")))?.model).not.toBe(model);
+            const properties = resolvedExposes(getDefinition(model)).map((expose) => expose.property);
+            expect(properties).toEqual(expect.arrayContaining(["color_temperature_io_reversed", "light_up_curve"]));
+            expect(properties).not.toContain("rated_max_current_ma");
+            expect(properties).not.toContain("startup_depth_calibration");
+        }
+        expect(colorTempBounds("DIM001")).toEqual({min: 100, max: 500});
+        expect(colorTempBounds("MT001")).toEqual({min: 142, max: 625});
+        expect(colorTempBounds("MT003")).toEqual({min: 166, max: 370});
+        expect(colorTempBounds("TWJH1")).toEqual({min: 142, max: 625});
+        expect(colorTempBounds("ING7W01")).toEqual({min: 153, max: 370});
+        expect(colorTempBounds("ING9W01")).toEqual({min: 153, max: 370});
+        expect(colorTempBounds("LB001")).toEqual({min: 153, max: 370});
+        expect(getDefinition("ING7W01").description).toBe("Color temperature light");
+        expect(getDefinition("LB001").description).toBe("Color temperature bulb");
+    });
+});
+
 describe("Terncy relay disable", () => {
     const relayModels: [string, number][] = [
         ["TERNCY-WS01-S1", 1],
