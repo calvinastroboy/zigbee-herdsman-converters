@@ -330,9 +330,11 @@ const terncyExtend = {
             name: "contact",
             cluster: "genBinaryInput",
             attribute: "presentValue",
-            valueOn: [true, 1],
-            valueOff: [false, 0],
+            // Pre-#11622 fz.terncy_contact: presentValue 0 is closed.
+            valueOn: [true, 0],
+            valueOff: [false, 1],
             description: "Indicates if the contact is closed (= true) or open (= false)",
+            access: "STATE_GET",
         }),
 };
 

@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {definitions} from "../src/devices/terncy";
 import {findByDevice, prepareDefinition} from "../src/index";
+import {access as ea} from "../src/lib/exposes";
 import type {Definition, Fz, Tz} from "../src/lib/types";
 import {assertArray} from "../src/lib/utils";
 import {mockDevice} from "./utils";
@@ -261,6 +262,16 @@ function convertRaw(definition: Definition, data: number[], endpointId = 1) {
 }
 
 describe("Terncy review fixes", () => {
+    it("treats DC01 presentValue 0 as closed and exposes contact as state/get", () => {
+        const definition = getDefinition("TERNCY-DC01");
+        expect(resolvedExposes(definition).find((expose) => expose.property === "contact")).toMatchObject({access: ea.STATE_GET});
+        expect(convertAttribute(definition, "genBinaryInput", {presentValue: 0})).toEqual({contact: true});
+        expect(convertAttribute(definition, "genBinaryInput", {presentValue: 1})).toEqual({contact: false});
+        const converter = definition.toZigbee.find((candidate) => candidate.key?.includes("contact"));
+        expect(converter.convertSet).toBeUndefined();
+        expect(converter.convertGet).toEqual(expect.any(Function));
+    });
+
     it.each([
         ["TERNCY-WS01-S2", 2, "l2"],
         ["TERNCY-WS07-D3", 2, "l2"],
