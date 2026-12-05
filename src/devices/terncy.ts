@@ -160,9 +160,13 @@ function ws07EndpointName(msg: Fz.Message<typeof ADURO_SMART_CLUSTER, AduroSmart
     return Object.entries(WS07_ENDPOINTS).find(([, Id]) => Id === msg.endpoint.ID)?.[0];
 }
 
-function ws07EndpointActions(): string[] {
+function endpointActions(endpointNames: string[]): string[] {
     const baseActions = [...Object.values(WS07_CLICK_ACTIONS), "hold", "release"];
-    return Object.keys(WS07_ENDPOINTS).flatMap((ep) => baseActions.map((action) => `${action}_${ep}`));
+    return endpointNames.flatMap((ep) => baseActions.map((action) => `${action}_${ep}`));
+}
+
+function ws07EndpointActions(): string[] {
+    return endpointActions(Object.keys(WS07_ENDPOINTS));
 }
 
 function ws01EndpointName(msg: Fz.Message<typeof ADURO_SMART_CLUSTER, AduroSmart, "raw">): string | undefined {
@@ -170,10 +174,7 @@ function ws01EndpointName(msg: Fz.Message<typeof ADURO_SMART_CLUSTER, AduroSmart
 }
 
 function ws01EndpointActions(relayCount: number): string[] {
-    const baseActions = [...Object.values(WS07_CLICK_ACTIONS), "hold", "release"];
-    return Object.keys(WS01_ENDPOINTS)
-        .slice(0, relayCount)
-        .flatMap((ep) => baseActions.map((action) => `${action}_${ep}`));
+    return endpointActions(Object.keys(WS01_ENDPOINTS).slice(0, relayCount));
 }
 
 async function sendWs07SwitchConfig(entity: Zh.Endpoint | Zh.Group, command: "enablePureInput" | "setButtonLedStatus", value: number): Promise<void> {
@@ -989,30 +990,87 @@ function wsDisabledRelayExposes(endpoint: string) {
     ];
 }
 
+function wsRelayConfigExposes(endpoint: string) {
+    return [
+        exposes
+            .enum("operation_mode", ea.STATE_SET, ["control_relay", "wireless"])
+            .withEndpoint(endpoint)
+            .withDescription("Control relay or act as wireless switch")
+            .withCategory("config"),
+        exposes
+            .enum("wireless_led_status", ea.STATE_SET, Object.keys(WS07_WIRELESS_LED_STATUS))
+            .withEndpoint(endpoint)
+            .withDescription("LED state while in wireless switch mode")
+            .withCategory("config"),
+        exposes
+            .enum("led_feedback_mode", ea.STATE_SET, Object.keys(WS07_LED_FEEDBACK_MODE))
+            .withEndpoint(endpoint)
+            .withDescription("Relay-mode LED feedback relation")
+            .withCategory("config"),
+        ...wsDisabledRelayExposes(endpoint),
+    ];
+}
+
 function ws01Exposes(relayCount: number) {
     const relayEndpointNames = Object.keys(WS01_ENDPOINTS).slice(0, relayCount);
     return [
-        ...relayEndpointNames.flatMap((endpoint) => [
-            exposes
-                .enum("operation_mode", ea.STATE_SET, ["control_relay", "wireless"])
-                .withEndpoint(endpoint)
-                .withDescription("Control relay or act as wireless switch")
-                .withCategory("config"),
-            exposes
-                .enum("wireless_led_status", ea.STATE_SET, Object.keys(WS07_WIRELESS_LED_STATUS))
-                .withEndpoint(endpoint)
-                .withDescription("LED state while in wireless switch mode")
-                .withCategory("config"),
-            exposes
-                .enum("led_feedback_mode", ea.STATE_SET, Object.keys(WS07_LED_FEEDBACK_MODE))
-                .withEndpoint(endpoint)
-                .withDescription("Relay-mode LED feedback relation")
-                .withCategory("config"),
-            ...wsDisabledRelayExposes(endpoint),
-        ]),
+        ...relayEndpointNames.flatMap((endpoint) => wsRelayConfigExposes(endpoint)),
         e.action(ws01EndpointActions(relayCount)),
         e.action_duration(),
     ];
+}
+
+function wallSwitchDefinition(args: {
+    model: string;
+    neutral: boolean;
+    relayEndpoints: string[];
+    keyEndpoints?: string[];
+    family: "ws01" | "ws07";
+}): DefinitionWithExtend {
+    // UNVERIFIED: nothing hardware-verified for these A-class switches; descriptors come from gateway templates (L3).
+    // UNVERIFIED: raw click frames (ws01_action/ws07_action, only exercised by unverified PR #2), per-endpoint config, relay-disable writes, and LED enums (L3/L5/L6).
+    // UNVERIFIED: FCCC 0x18/0x19/0x22/0x23/0x24/0x28/0x2D are named in templates but not exposed (L3/L5/L6).
+    // S-models also expose Poll Control server 0x0020 on endpoint 1; it is ignored.
+    const keyEndpoints = args.keyEndpoints ?? [];
+    const allEndpoints = [...args.relayEndpoints, ...keyEndpoints];
+    const endpoints = Object.fromEntries(allEndpoints.map((name) => [name, Number(name.slice(1))]));
+    const neutral = args.neutral ? "neutral" : "no-neutral";
+    // naming derived from endpoint layout; UNVERIFIED product description
+    const description =
+        keyEndpoints.length === 0
+            ? `${args.relayEndpoints.length}-gang ${neutral} wall switch`
+            : // naming derived from endpoint layout; UNVERIFIED product description
+              `${allEndpoints.length}-key ${neutral} wall switch (${args.relayEndpoints.length} relay)`;
+    const ws01ToZigbee = [
+        tzLocal.ws01_operation_mode,
+        tzLocal.ws01_wireless_led_status,
+        tzLocal.ws01_led_feedback_mode,
+        tzLocal.ws_disable_relay,
+        tzLocal.ws_relay_state_when_disabled,
+    ];
+    const ws07ToZigbee = [
+        tzLocal.ws07_operation_mode,
+        tzLocal.ws07_wireless_led_status,
+        tzLocal.ws07_led_feedback_mode,
+        tzLocal.ws_disable_relay,
+        tzLocal.ws_relay_state_when_disabled,
+    ];
+
+    return {
+        zigbeeModel: [args.model],
+        model: args.model,
+        vendor: "TERNCY",
+        description,
+        fromZigbee: args.family === "ws01" ? [fzLocal.ws01_action, fzLocal.ws01_switch_config] : [fzLocal.ws07_action, fzLocal.ws01_switch_config],
+        toZigbee: args.family === "ws01" ? ws01ToZigbee : ws07ToZigbee,
+        exposes: [
+            ...args.relayEndpoints.flatMap((endpoint) => wsRelayConfigExposes(endpoint)),
+            e.action(endpointActions(allEndpoints)),
+            e.action_duration(),
+        ],
+        extend: [terncyExtend.addClusterAduroSmart(), m.deviceEndpoints({endpoints}), m.onOff({endpointNames: args.relayEndpoints})],
+        meta: {multiEndpoint: true},
+    };
 }
 
 export const definitions: DefinitionWithExtend[] = [
@@ -1159,6 +1217,24 @@ export const definitions: DefinitionWithExtend[] = [
             m.onOff({endpointNames: ["l1", "l2", "l3", "l4"]}),
         ],
         meta: {multiEndpoint: true},
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS02-D1", neutral: true, relayEndpoints: ["l1"], family: "ws01"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS02-D2", neutral: true, relayEndpoints: ["l1", "l2"], family: "ws01"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS02-D4", neutral: true, relayEndpoints: ["l1", "l2", "l3", "l4"], family: "ws01"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS02-S1", neutral: false, relayEndpoints: ["l1"], family: "ws01"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS02-S2", neutral: false, relayEndpoints: ["l1", "l2"], family: "ws01"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS02-S4", neutral: false, relayEndpoints: ["l1", "l2", "l3", "l4"], family: "ws01"}),
     },
     {
         zigbeeModel: ["DL001"],

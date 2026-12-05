@@ -474,6 +474,59 @@ describe("Terncy DIM read-back", () => {
     });
 });
 
+const CLICK_ACTIONS = ["single", "double", "triple", "quadruple", "5_click", "6_click", "7_click", "hold", "release"];
+
+async function expectWallSwitch(model: string, relays: string[], keys: string[] = []) {
+    const found = await findByDevice(mockDevice({modelID: model, endpoints: [{ID: 1, inputClusters: ["genOnOff"]}]}));
+    expect(found?.model).toBe(model);
+    const definition = getDefinition(model);
+    const properties = resolvedExposes(definition).flatMap((expose) => [
+        expose.property,
+        ...(expose.features?.map((feature) => feature.property) ?? []),
+    ]);
+    for (const endpoint of relays) {
+        expect(properties).toEqual(
+            expect.arrayContaining([
+                `state_${endpoint}`,
+                `operation_mode_${endpoint}`,
+                `wireless_led_status_${endpoint}`,
+                `led_feedback_mode_${endpoint}`,
+                `disable_relay_${endpoint}`,
+                `relay_state_when_disabled_${endpoint}`,
+            ]),
+        );
+    }
+    for (const endpoint of keys) {
+        expect(properties).not.toContain(`state_${endpoint}`);
+        expect(properties).not.toContain(`operation_mode_${endpoint}`);
+        expect(properties).not.toContain(`disable_relay_${endpoint}`);
+    }
+    const action = resolvedExposes(definition).find((expose) => expose.property === "action");
+    expect((action as {values: string[]}).values).toEqual(
+        [...relays, ...keys].flatMap((endpoint) => CLICK_ACTIONS.map((name) => `${name}_${endpoint}`)),
+    );
+    const onOff = definition.toZigbee.find((converter) => converter.key?.[0] === "state" && converter.endpoints);
+    expect(onOff?.endpoints).toEqual(relays);
+    return definition;
+}
+
+describe("Terncy WS02", () => {
+    it("matches every WS02 model", async () => {
+        await expectWallSwitch("TERNCY-WS02-D1", ["l1"]);
+        await expectWallSwitch("TERNCY-WS02-D2", ["l1", "l2"]);
+        await expectWallSwitch("TERNCY-WS02-D4", ["l1", "l2", "l3", "l4"]);
+        await expectWallSwitch("TERNCY-WS02-S1", ["l1"]);
+        await expectWallSwitch("TERNCY-WS02-S2", ["l1", "l2"]);
+        await expectWallSwitch("TERNCY-WS02-S4", ["l1", "l2", "l3", "l4"]);
+    });
+
+    it("describes neutral and no-neutral gangs", () => {
+        expect(getDefinition("TERNCY-WS02-D1").description).toBe("1-gang neutral wall switch");
+        expect(getDefinition("TERNCY-WS02-D4").description).toBe("4-gang neutral wall switch");
+        expect(getDefinition("TERNCY-WS02-S2").description).toBe("2-gang no-neutral wall switch");
+    });
+});
+
 describe("Terncy relay disable", () => {
     const relayModels: [string, number][] = [
         ["TERNCY-WS01-S1", 1],
