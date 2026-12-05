@@ -322,7 +322,159 @@ describe("Terncy review fixes", () => {
             action_duration: 0x0110,
         });
     });
+});
 
+function configExposeSnapshot(definition: Definition) {
+    return resolvedExposes(definition)
+        .filter((expose) => expose.type !== "light")
+        .map((expose) =>
+            JSON.parse(
+                JSON.stringify({
+                    property: expose.property,
+                    access: expose.access,
+                    description: expose.description,
+                    category: expose.category,
+                    unit: expose.unit,
+                    value_min: expose.value_min,
+                    value_max: expose.value_max,
+                    value_step: expose.value_step,
+                    value_on: "value_on" in expose ? expose.value_on : undefined,
+                    value_off: "value_off" in expose ? expose.value_off : undefined,
+                    values: expose.values,
+                }),
+            ),
+        );
+}
+
+const dim003ConfigSnapshot = [
+    {
+        property: "rated_max_current_ma",
+        access: 3,
+        description: "Rated maximum current limit; setting may apply after a short delay",
+        unit: "mA",
+        value_min: 120,
+        value_max: 4950,
+        value_step: 1,
+        category: "config",
+    },
+    {
+        property: "startup_depth_calibration",
+        access: 3,
+        description: "Xiaoyan startup depth calibration",
+        value_min: 0,
+        value_max: 5000,
+        value_step: 1,
+        category: "config",
+    },
+    {
+        property: "color_temperature_range_min_kelvin",
+        access: 3,
+        description: "Warmest color temperature limit",
+        unit: "K",
+        value_min: 1000,
+        value_max: 10000,
+        value_step: 1,
+        category: "config",
+    },
+    {
+        property: "color_temperature_range_max_kelvin",
+        access: 3,
+        description: "Coolest color temperature limit",
+        unit: "K",
+        value_min: 1000,
+        value_max: 10000,
+        value_step: 1,
+        category: "config",
+    },
+    {
+        property: "color_temperature_io_reversed",
+        access: 3,
+        description: "Reverse the cool and warm white output IO mapping",
+        value_on: true,
+        value_off: false,
+        category: "config",
+    },
+    {
+        property: "light_up_curve",
+        access: 3,
+        description: "Light-up curve",
+        values: ["fast_start", "uniform", "slow_start"],
+        category: "config",
+    },
+];
+
+describe("Terncy DIM read-back", () => {
+    it("matches DIM002 only with the Xiaoyan manufacturer", async () => {
+        expect((await findByDevice(dimmer("DIM002")))?.model).toBe("DIM002");
+        expect((await findByDevice(dimmer("DIM002", "Other")))?.model).not.toBe("DIM002");
+    });
+
+    it("keeps DIM002, DIM003 and DIM004 config exposes byte-identical to the pre-read-back list", () => {
+        for (const model of ["DIM002", "DIM003"]) {
+            const snapshot = configExposeSnapshot(getDefinition(model));
+            expect(snapshot).toEqual(dim003ConfigSnapshot);
+            const light = resolvedExposes(getDefinition(model)).find((expose) => expose.type === "light");
+            expect(light.features.map((feature) => feature.property)).toEqual(["state", "brightness", "color_temp"]);
+            expect(light.features.find((feature) => feature.property === "color_temp")).toMatchObject({value_min: 142, value_max: 625});
+        }
+        const dim004 = configExposeSnapshot(getDefinition("DIM004"));
+        expect(dim004.map((expose) => expose.property)).toEqual(dim003ConfigSnapshot.map((expose) => expose.property));
+        expect(dim004.find((expose) => expose.property === "rated_max_current_ma")).toMatchObject({
+            value_min: 100,
+            value_max: 1000,
+            value_step: 10,
+            description: "Maximum current limit from the DIM004 app range; must match the LED load rating, not just its power",
+        });
+        expect(dim004.find((expose) => expose.property === "light_up_curve")?.description).toBe(
+            "Light-up curve; requires DIM004 firmware version 208 or newer",
+        );
+    });
+
+    it("maps rated current and reversed IO without requiring a light-up curve", () => {
+        const definition = getDefinition("DIM003");
+        expect(convertAttribute(definition, "terncyDimmerLightEffect", {xyRatedCurrent: 510})).toEqual({rated_max_current_ma: 510});
+        expect(convertAttribute(definition, "terncyDimmerLightEffect", {xyRevertColorTempGpio: 1})).toEqual({color_temperature_io_reversed: true});
+        expect(convertAttribute(definition, "terncyDimmerLightEffect", {xyRevertColorTempGpio: false})).toEqual({
+            color_temperature_io_reversed: false,
+        });
+        expect(convertAttribute(definition, "terncyDimmerLightEffect", {xyLightUpCurve: 2, xyRevertColorTempGpio: true})).toEqual({
+            light_up_curve: "slow_start",
+            color_temperature_io_reversed: true,
+        });
+    });
+
+    it("maps xyMinLevel to startup depth on DIM003 only", () => {
+        expect(convertAttribute(getDefinition("DIM003"), "terncyDimmerLightEffect", {xyMinLevel: 2000})).toEqual({startup_depth_calibration: 2000});
+        expect(convertAttribute(getDefinition("DIM002"), "terncyDimmerLightEffect", {xyMinLevel: 65})).toBeUndefined();
+        expect(convertAttribute(getDefinition("DIM004"), "terncyDimmerLightEffect", {xyMinLevel: 65})).toBeUndefined();
+    });
+
+    it("reads FCCD attributes with manufacturer code 0x1228", async () => {
+        const cases = [
+            ["DIM003", "rated_max_current_ma", "xyRatedCurrent"],
+            ["DIM002", "rated_max_current_ma", "xyRatedCurrent"],
+            ["DIM004", "rated_max_current_ma", "xyRatedCurrent"],
+            ["DIM003", "color_temperature_io_reversed", "xyRevertColorTempGpio"],
+            ["DIM003", "light_up_curve", "xyLightUpCurve"],
+            ["DIM003", "startup_depth_calibration", "xyMinLevel"],
+        ] as const;
+        for (const [model, key, attribute] of cases) {
+            const definition = getDefinition(model);
+            const device = dimmer(model);
+            const endpoint = device.getEndpoint(1);
+            const converter = definition.toZigbee.find((candidate) => candidate.key?.includes(key));
+            expect(converter?.convertGet).toBeTypeOf("function");
+            await converter.convertGet(endpoint, key, {} as Parameters<NonNullable<Tz.Converter["convertGet"]>>[2]);
+            expect(endpoint.read).toHaveBeenLastCalledWith("terncyDimmerLightEffect", [attribute], {manufacturerCode: 0x1228});
+        }
+        for (const model of ["DIM002", "DIM004"]) {
+            const converter = getDefinition(model).toZigbee.find((candidate) => candidate.key?.includes("startup_depth_calibration"));
+            expect(converter?.convertGet).toBeUndefined();
+        }
+    });
+});
+
+describe("Terncy review fixes", () => {
     it("configures LS01 onOff reporting after bind", async () => {
         const definition = getDefinition("TERNCY-LS01");
         const device = endpointDevice("TERNCY-LS01", [1], ["genOnOff"]);
