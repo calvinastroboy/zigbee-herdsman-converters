@@ -544,6 +544,23 @@ describe("Terncy WS04", () => {
     });
 });
 
+describe("Terncy WS01-AU and WS09", () => {
+    it("matches AU models with the WS01 converter pair and WS09 with WS07", async () => {
+        await expectWallSwitch("TERNCY-WS01-AU-D1", ["l1"]);
+        await expectWallSwitch("TERNCY-WS01-AU-D2", ["l1", "l2"]);
+        await expectWallSwitch("TERNCY-WS01-AU-D3", ["l1", "l2", "l3"]);
+        await expectWallSwitch("TERNCY-WS09-D1", ["l1"]);
+        await expectWallSwitch("TERNCY-WS09-D2", ["l1", "l2"]);
+        await expectWallSwitch("TERNCY-WS09-D3", ["l1", "l2", "l3"]);
+        const click = [0x0d, 0x28, 0x12, 0x00, 0x00, 0x00, 0x01];
+        expect(convertRaw(getDefinition("TERNCY-WS01-AU-D1"), click, 4)).toEqual({action: "single_l4"});
+        expect(convertRaw(getDefinition("TERNCY-WS09-D1"), click, 4)).toBeUndefined();
+        expect(convertRaw(getDefinition("TERNCY-WS09-D1"), click, 1)).toEqual({action: "single_l1"});
+        expect(getDefinition("TERNCY-WS01-AU-D2").description).toBe("2-gang neutral wall switch");
+        expect(getDefinition("TERNCY-WS09-D3").description).toBe("3-gang neutral wall switch");
+    });
+});
+
 describe("Terncy relay disable", () => {
     const relayModels: [string, number][] = [
         ["TERNCY-WS01-S1", 1],

@@ -1255,6 +1255,24 @@ export const definitions: DefinitionWithExtend[] = [
         ...wallSwitchDefinition({model: "TERNCY-WS04-S3", neutral: false, relayEndpoints: ["l1", "l2", "l3"], family: "ws01"}),
     },
     {
+        ...wallSwitchDefinition({model: "TERNCY-WS01-AU-D1", neutral: true, relayEndpoints: ["l1"], family: "ws01"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS01-AU-D2", neutral: true, relayEndpoints: ["l1", "l2"], family: "ws01"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS01-AU-D3", neutral: true, relayEndpoints: ["l1", "l2", "l3"], family: "ws01"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS09-D1", neutral: true, relayEndpoints: ["l1"], family: "ws07"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS09-D2", neutral: true, relayEndpoints: ["l1", "l2"], family: "ws07"}),
+    },
+    {
+        ...wallSwitchDefinition({model: "TERNCY-WS09-D3", neutral: true, relayEndpoints: ["l1", "l2", "l3"], family: "ws07"}),
+    },
+    {
         zigbeeModel: ["DL001"],
         model: "DL001",
         vendor: "TERNCY",
