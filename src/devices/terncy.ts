@@ -269,6 +269,7 @@ const terncyExtend = {
             ID: 0xfccc,
             manufacturerCode: XIAOYAN_MANUFACTURER_CODE,
             attributes: {
+                // UNVERIFIED: templates declare terncyRotation 0x001B as int16; SD01 and SK01 keep the fork's UINT16 (L2 vs L3)
                 terncyRotation: {name: "terncyRotation", ID: 0x001b, type: Zcl.DataType.UINT16},
                 cfgDisableRelay: {name: "cfgDisableRelay", ID: 0x0017, type: Zcl.DataType.BOOLEAN, write: true},
                 cfgSwPureInput: {name: "cfgSwPureInput", ID: 0x001c, type: Zcl.DataType.BOOLEAN},
@@ -1052,6 +1053,20 @@ function ws01Exposes(relayCount: number) {
     ];
 }
 
+function knobDefinition(model: string, description: string): DefinitionWithExtend {
+    return {
+        zigbeeModel: [model],
+        model,
+        vendor: "TERNCY",
+        description,
+        fromZigbee: [fzLocal.terncy_raw, fzLocal.terncy_knob],
+        toZigbee: [],
+        extend: [terncyExtend.addClusterAduroSmart(), m.battery({dontDividePercentage: true})],
+        ota: true,
+        exposes: [e.action(["single", "double", "triple", "quadruple", "rotate"])],
+    };
+}
+
 function wallSwitchDefinition(args: {
     model: string;
     neutral: boolean;
@@ -1447,15 +1462,12 @@ export const definitions: DefinitionWithExtend[] = [
         extend: [terncyExtend.addClusterAduroSmart(), m.battery({dontDividePercentage: true}), m.temperature({scale: 10}), m.illuminance({scale: 1})],
     },
     {
-        zigbeeModel: ["TERNCY-SD01"],
-        model: "TERNCY-SD01",
-        vendor: "TERNCY",
-        description: "Knob smart dimmer",
-        fromZigbee: [fzLocal.terncy_raw, fzLocal.terncy_knob],
-        toZigbee: [],
-        extend: [terncyExtend.addClusterAduroSmart(), m.battery({dontDividePercentage: true})],
-        ota: true,
-        exposes: [e.action(["single", "double", "triple", "quadruple", "rotate"])],
+        ...knobDefinition("TERNCY-SD01", "Knob smart dimmer"),
+    },
+    {
+        // UNVERIFIED product description (inferred from SD01-identical descriptor)
+        // UNVERIFIED: SK01 is inferred to be a rotary knob. Rotation direction, step encoding and click frames are unverified (L3).
+        ...knobDefinition("TERNCY-SK01", "Knob dimmer (SK01)"),
     },
     {
         zigbeeModel: ["TERNCY-LS01"],

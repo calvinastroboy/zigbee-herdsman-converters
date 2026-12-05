@@ -662,6 +662,30 @@ describe("Terncy A7 lights", () => {
     });
 });
 
+describe("Terncy SK01", () => {
+    it("matches by modelID and reuses the SD01 knob converters", async () => {
+        const found = await findByDevice(mockDevice({modelID: "TERNCY-SK01", endpoints: [{ID: 1, inputClusters: ["genPowerCfg"]}]}));
+        expect(found?.model).toBe("TERNCY-SK01");
+        const sk01 = getDefinition("TERNCY-SK01");
+        const sd01 = getDefinition("TERNCY-SD01");
+        expect(sk01.description).toBe("Knob dimmer (SK01)");
+        expect(sd01.description).toBe("Knob smart dimmer");
+        expect(sk01.ota).toBe(true);
+        expect(sd01.ota).toBe(true);
+        expect(resolvedExposes(sk01).map((expose) => expose.property)).toEqual(resolvedExposes(sd01).map((expose) => expose.property));
+        expect(convertAttribute(sk01, "manuSpecificClusterAduroSmart", {terncyRotation: 24})).toEqual({
+            action: "rotate",
+            action_direction: "clockwise",
+            action_number: 2,
+        });
+        expect(convertAttribute(sk01, "manuSpecificClusterAduroSmart", {terncyRotation: -12})).toEqual({
+            action: "rotate",
+            action_direction: "counterclockwise",
+            action_number: 1,
+        });
+    });
+});
+
 describe("Terncy relay disable", () => {
     const relayModels: [string, number][] = [
         ["TERNCY-WS01-S1", 1],
