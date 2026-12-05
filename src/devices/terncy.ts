@@ -853,7 +853,9 @@ export const definitions: DefinitionWithExtend[] = [
     },
     {
         // Sibling of DIM003 (device id 0x010C, endpoint 1, firmware 267 seen).
-        // Private writes below are the DIM003 commands and were not sent to this hardware.
+        // Verified on this unit, then restored: light_up_curve, color_temperature_io_reversed,
+        // and setColorTempRange (1700 K set colorTempPhysicalMax to 588 mired; restored to 142/625).
+        // Not sent: rated_max_current_ma (powerCalibration) and startup_depth_calibration (adjustStartLevel).
         // Read on firmware 267 with manufacturer code 0x1228 and left unmapped (meaning unknown):
         // 0xFCCE 0x0000 uint8 0, 0x0001 uint8 30 (cluster revision 1; other ids unsupported);
         // 0xFCCD 0x0000 uint32 100000, 0x0001 uint32 100000, 0x0003 uint32 65, 0x0004 uint16 600;
