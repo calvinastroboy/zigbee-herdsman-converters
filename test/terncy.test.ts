@@ -474,6 +474,85 @@ describe("Terncy DIM read-back", () => {
     });
 });
 
+describe("Terncy relay disable", () => {
+    const relayModels: [string, number][] = [
+        ["TERNCY-WS01-S1", 1],
+        ["TERNCY-WS01-S2", 2],
+        ["TERNCY-WS01-S3", 3],
+        ["TERNCY-WS01-S4", 4],
+        ["TERNCY-WS01-D1", 1],
+        ["TERNCY-WS01-D2", 2],
+        ["TERNCY-WS01-D3", 3],
+        ["TERNCY-WS01-D4", 4],
+        ["TERNCY-WS07-D3", 3],
+    ];
+
+    it.each(relayModels)("%s exposes operation, LED and relay-disable controls on %i endpoints", (model, relayCount) => {
+        const definition = getDefinition(model);
+        const properties = resolvedExposes(definition).map((expose) => expose.property);
+        for (let index = 1; index <= relayCount; index++) {
+            expect(properties).toEqual(
+                expect.arrayContaining([
+                    `operation_mode_l${index}`,
+                    `wireless_led_status_l${index}`,
+                    `led_feedback_mode_l${index}`,
+                    `disable_relay_l${index}`,
+                    `relay_state_when_disabled_l${index}`,
+                ]),
+            );
+        }
+        expect(properties).not.toContain(`disable_relay_l${relayCount + 1}`);
+        const feedback = resolvedExposes(definition).find((expose) => expose.property === "led_feedback_mode_l1");
+        expect((feedback as {values: string[]}).values).toEqual(["positive", "negative"]);
+    });
+
+    it.each(["TERNCY-WS01-S2", "TERNCY-WS07-D3"])("maps disable_relay and relay_state_when_disabled on %s", (model) => {
+        const definition = getDefinition(model);
+        const device = endpointDevice(model, [1, 2, 3], ["genOnOff"]);
+        expect(convertAttribute(definition, "manuSpecificClusterAduroSmart", {cfgDisableRelay: true}, device, 2)).toEqual({disable_relay_l2: true});
+        expect(convertAttribute(definition, "manuSpecificClusterAduroSmart", {cfgDisableRelay: 0}, device, 2)).toEqual({disable_relay_l2: false});
+        expect(convertAttribute(definition, "manuSpecificClusterAduroSmart", {cfgDisabledRelayStatus: 1}, device, 2)).toEqual({
+            relay_state_when_disabled_l2: "always_on",
+        });
+        expect(convertAttribute(definition, "manuSpecificClusterAduroSmart", {cfgDisabledRelayStatus: 0}, device, 1)).toEqual({
+            relay_state_when_disabled_l1: "always_off",
+        });
+        expect(convertAttribute(definition, "manuSpecificClusterAduroSmart", {cfgDisabledRelayStatus: 5}, device, 2)).toBeUndefined();
+    });
+
+    it("writes disable_relay_l2 with manufacturer options and rejects a mismatched read-back", async () => {
+        const definition = getDefinition("TERNCY-WS01-S2");
+        const device = endpointDevice("TERNCY-WS01-S2", [1, 2], ["genOnOff"]);
+        const endpoint = device.getEndpoint(2);
+        const converter = definition.toZigbee.find((candidate) => candidate.key?.includes("disable_relay"));
+        const meta = {state: {}, device, mapped: definition} as Parameters<NonNullable<Tz.Converter["convertSet"]>>[3];
+        const writeOptions = {manufacturerCode: 0x1228, disableDefaultResponse: false, srcEndpoint: 110};
+        endpoint.read.mockImplementation(async () => ({cfgDisableRelay: true}));
+        await expect(converter.convertSet(endpoint, "disable_relay_l2", true, meta)).resolves.toEqual({state: {disable_relay_l2: true}});
+        expect(endpoint.write).toHaveBeenCalledWith("manuSpecificClusterAduroSmart", {cfgDisableRelay: true}, writeOptions);
+        expect(endpoint.read).toHaveBeenCalledWith("manuSpecificClusterAduroSmart", ["cfgDisableRelay"], {manufacturerCode: 0x1228});
+
+        endpoint.read.mockImplementation(async () => ({cfgDisableRelay: false}));
+        await expect(converter.convertSet(endpoint, "disable_relay_l2", true, meta)).rejects.toThrow("device did not apply disable_relay_l2");
+
+        const relay = definition.toZigbee.find((candidate) => candidate.key?.includes("relay_state_when_disabled"));
+        endpoint.read.mockImplementation(async () => ({cfgDisabledRelayStatus: 0}));
+        await expect(relay.convertSet(endpoint, "relay_state_when_disabled_l2", "always_on", meta)).rejects.toThrow(
+            "device did not apply relay_state_when_disabled_l2",
+        );
+        expect(endpoint.write).toHaveBeenLastCalledWith("manuSpecificClusterAduroSmart", {cfgDisabledRelayStatus: 1}, writeOptions);
+
+        endpoint.read.mockImplementation(async () => ({cfgDisabledRelayStatus: 1}));
+        await expect(relay.convertSet(endpoint, "relay_state_when_disabled_l2", "always_on", meta)).resolves.toEqual({
+            state: {relay_state_when_disabled_l2: "always_on"},
+        });
+
+        const feedback = definition.toZigbee.find((candidate) => candidate.key?.includes("led_feedback_mode"));
+        await feedback.convertGet(endpoint, "led_feedback_mode_l2", meta);
+        expect(endpoint.read).toHaveBeenLastCalledWith("manuSpecificClusterAduroSmart", ["cfgButtonLedPolarity"], {manufacturerCode: 0x1228});
+    });
+});
+
 describe("Terncy review fixes", () => {
     it("configures LS01 onOff reporting after bind", async () => {
         const definition = getDefinition("TERNCY-LS01");

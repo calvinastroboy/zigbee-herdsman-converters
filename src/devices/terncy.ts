@@ -19,6 +19,7 @@ const terncyManufacturerOptions = {manufacturerCode: XIAOYAN_MANUFACTURER_CODE};
 interface AduroSmart {
     attributes: {
         terncyRotation: number;
+        cfgDisableRelay: boolean | number;
         cfgSwPureInput: boolean | number;
         cfgButtonLedPolarity: number;
         cfgButtonLedStatus: number;
@@ -79,7 +80,15 @@ const WS07_WIRELESS_LED_STATUS = {
 const WS07_LED_FEEDBACK_MODE = {
     positive: 0,
     negative: 1,
+    // UNVERIFIED: App has a third LED state "always off"; its numeric value is unknown, so it is not exposed (L6)
 };
+const WS_DISABLED_RELAY_STATE = {
+    always_off: 0,
+    always_on: 1,
+};
+// srcEndpoint 110 is an unexplained quirk of the hardware-proven led_feedback_mode write. Relay-disable writes copy it.
+// UNVERIFIED: disable_relay (FCCC 0x0017) and relay_state_when_disabled (FCCC 0x0021) attribute writes (L5+L6)
+const terncySwitchAttributeOptions = {...terncyManufacturerOptions, disableDefaultResponse: false, srcEndpoint: 110};
 const WS07_CLICK_ACTIONS: Record<number, string> = {
     1: "single",
     2: "double",
@@ -260,15 +269,17 @@ const terncyExtend = {
             manufacturerCode: XIAOYAN_MANUFACTURER_CODE,
             attributes: {
                 terncyRotation: {name: "terncyRotation", ID: 0x001b, type: Zcl.DataType.UINT16},
+                cfgDisableRelay: {name: "cfgDisableRelay", ID: 0x0017, type: Zcl.DataType.BOOLEAN, write: true},
                 cfgSwPureInput: {name: "cfgSwPureInput", ID: 0x001c, type: Zcl.DataType.BOOLEAN},
                 cfgButtonLedPolarity: {name: "cfgButtonLedPolarity", ID: 0x001f, type: Zcl.DataType.UINT8, write: true},
                 cfgButtonLedStatus: {name: "cfgButtonLedStatus", ID: 0x0020, type: Zcl.DataType.UINT8},
-                cfgDisabledRelayStatus: {name: "cfgDisabledRelayStatus", ID: 0x0021, type: Zcl.DataType.UINT8},
+                cfgDisabledRelayStatus: {name: "cfgDisabledRelayStatus", ID: 0x0021, type: Zcl.DataType.UINT8, write: true},
                 cfgSelfBindingId: {name: "cfgSelfBindingId", ID: 0x0025, type: Zcl.DataType.UINT8, write: true},
                 cfgLoopHasRelay: {name: "cfgLoopHasRelay", ID: 0x0026, type: Zcl.DataType.BOOLEAN},
             },
             commands: {
                 cmd0: {name: "cmd0", ID: 0x00, parameters: []},
+                // UNVERIFIED: enableRelay 0x13 polarity relative to cfgDisableRelay 0x0017 is unknown (L5+L6); do not use it
                 enableRelay: {name: "enableRelay", ID: 0x13, parameters: [{name: "value", type: Zcl.DataType.UINT8}]},
                 configIndicatorLed: {name: "configIndicatorLed", ID: 0x16, parameters: [{name: "value", type: Zcl.DataType.BOOLEAN}]},
                 setInputMode: {name: "setInputMode", ID: 0x1c, parameters: [{name: "value", type: Zcl.DataType.UINT8}]},
@@ -441,6 +452,7 @@ const fzLocal = {
             return payload;
         },
     } satisfies Fz.Converter<typeof ADURO_SMART_CLUSTER, AduroSmart, "raw">,
+    // UNVERIFIED: raw click-frame format, proven only through unverified PR #2 for WS01/WS07-D3 (L3)
     ws07_action: {
         cluster: ADURO_SMART_CLUSTER,
         type: "raw",
@@ -467,6 +479,7 @@ const fzLocal = {
             }
         },
     } satisfies Fz.Converter<typeof ADURO_SMART_CLUSTER, AduroSmart, "raw">,
+    // UNVERIFIED: raw click-frame format, proven only through unverified PR #2 for WS01/WS07-D3 (L3)
     ws01_action: {
         cluster: ADURO_SMART_CLUSTER,
         type: "raw",
@@ -502,7 +515,7 @@ const fzLocal = {
                 return;
             }
 
-            const state: Record<string, string> = {};
+            const state: Record<string, string | boolean> = {};
             // BOOLEAN attributes are decoded as 0/1. Accept both that and a real boolean.
             const pureInput = msg.data.cfgSwPureInput;
             if (pureInput === true || pureInput === 1) {
@@ -519,6 +532,18 @@ const fzLocal = {
             const feedbackMode = Object.entries(WS07_LED_FEEDBACK_MODE).find(([, value]) => value === msg.data.cfgButtonLedPolarity)?.[0];
             if (feedbackMode) {
                 state[`led_feedback_mode_${ep}`] = feedbackMode;
+            }
+
+            const disableRelay = msg.data.cfgDisableRelay;
+            if (disableRelay === true || disableRelay === 1) {
+                state[`disable_relay_${ep}`] = true;
+            } else if (disableRelay === false || disableRelay === 0) {
+                state[`disable_relay_${ep}`] = false;
+            }
+
+            const disabledRelayState = Object.entries(WS_DISABLED_RELAY_STATE).find(([, value]) => value === msg.data.cfgDisabledRelayStatus)?.[0];
+            if (disabledRelayState) {
+                state[`relay_state_when_disabled_${ep}`] = disabledRelayState;
             }
 
             return Object.keys(state).length > 0 ? state : undefined;
@@ -580,9 +605,12 @@ const tzLocal = {
             await entity.write<typeof ADURO_SMART_CLUSTER, AduroSmart>(
                 ADURO_SMART_CLUSTER,
                 {cfgButtonLedPolarity: mode.value},
-                {...terncyManufacturerOptions, disableDefaultResponse: false, srcEndpoint: 110},
+                terncySwitchAttributeOptions,
             );
             return {state: {[key]: mode.name}};
+        },
+        convertGet: async (entity, key, meta) => {
+            await entity.read<typeof ADURO_SMART_CLUSTER, AduroSmart>(ADURO_SMART_CLUSTER, ["cfgButtonLedPolarity"], terncyManufacturerOptions);
         },
     } satisfies Tz.Converter,
     ws01_operation_mode: {
@@ -608,9 +636,61 @@ const tzLocal = {
             await entity.write<typeof ADURO_SMART_CLUSTER, AduroSmart>(
                 ADURO_SMART_CLUSTER,
                 {cfgButtonLedPolarity: mode.value},
-                {...terncyManufacturerOptions, disableDefaultResponse: false, srcEndpoint: 110},
+                terncySwitchAttributeOptions,
             );
             return {state: {[key]: mode.name}};
+        },
+        convertGet: async (entity, key, meta) => {
+            await entity.read<typeof ADURO_SMART_CLUSTER, AduroSmart>(ADURO_SMART_CLUSTER, ["cfgButtonLedPolarity"], terncyManufacturerOptions);
+        },
+    } satisfies Tz.Converter,
+    ws_disable_relay: {
+        key: ["disable_relay"],
+        convertSet: async (entity, key, value, meta) => {
+            const disabled = booleanValue(value, key);
+            await entity.write<typeof ADURO_SMART_CLUSTER, AduroSmart>(
+                ADURO_SMART_CLUSTER,
+                {cfgDisableRelay: disabled},
+                terncySwitchAttributeOptions,
+            );
+            const readback = await entity.read<typeof ADURO_SMART_CLUSTER, AduroSmart>(
+                ADURO_SMART_CLUSTER,
+                ["cfgDisableRelay"],
+                terncyManufacturerOptions,
+            );
+            const applied = readback.cfgDisableRelay === true || readback.cfgDisableRelay === 1;
+            const cleared = readback.cfgDisableRelay === false || readback.cfgDisableRelay === 0;
+            if (disabled ? !applied : !cleared) {
+                throw new Error(`device did not apply ${key}`);
+            }
+            return {state: {[key]: applied}};
+        },
+        convertGet: async (entity, key, meta) => {
+            await entity.read<typeof ADURO_SMART_CLUSTER, AduroSmart>(ADURO_SMART_CLUSTER, ["cfgDisableRelay"], terncyManufacturerOptions);
+        },
+    } satisfies Tz.Converter,
+    ws_relay_state_when_disabled: {
+        key: ["relay_state_when_disabled"],
+        convertSet: async (entity, key, value, meta) => {
+            const status = lookupNumber(value, key, WS_DISABLED_RELAY_STATE);
+            await entity.write<typeof ADURO_SMART_CLUSTER, AduroSmart>(
+                ADURO_SMART_CLUSTER,
+                {cfgDisabledRelayStatus: status.value},
+                terncySwitchAttributeOptions,
+            );
+            const readback = await entity.read<typeof ADURO_SMART_CLUSTER, AduroSmart>(
+                ADURO_SMART_CLUSTER,
+                ["cfgDisabledRelayStatus"],
+                terncyManufacturerOptions,
+            );
+            if (readback.cfgDisabledRelayStatus !== status.value) {
+                throw new Error(`device did not apply ${key}`);
+            }
+            const applied = Object.entries(WS_DISABLED_RELAY_STATE).find(([, relayValue]) => relayValue === readback.cfgDisabledRelayStatus)?.[0];
+            return {state: {[key]: applied}};
+        },
+        convertGet: async (entity, key, meta) => {
+            await entity.read<typeof ADURO_SMART_CLUSTER, AduroSmart>(ADURO_SMART_CLUSTER, ["cfgDisabledRelayStatus"], terncyManufacturerOptions);
         },
     } satisfies Tz.Converter,
     dim003_rated_max_current: {
@@ -894,6 +974,21 @@ function dim004ColorTempControls() {
     };
 }
 
+function wsDisabledRelayExposes(endpoint: string) {
+    return [
+        e
+            .binary("disable_relay", ea.ALL, true, false)
+            .withEndpoint(endpoint)
+            .withDescription("Only meaningful in operation_mode=wireless")
+            .withCategory("config"),
+        exposes
+            .enum("relay_state_when_disabled", ea.ALL, Object.keys(WS_DISABLED_RELAY_STATE))
+            .withEndpoint(endpoint)
+            .withDescription("Relay state held while the relay is disabled (needs operation_mode=wireless and disable_relay=true)")
+            .withCategory("config"),
+    ];
+}
+
 function ws01Exposes(relayCount: number) {
     const relayEndpointNames = Object.keys(WS01_ENDPOINTS).slice(0, relayCount);
     return [
@@ -913,6 +1008,7 @@ function ws01Exposes(relayCount: number) {
                 .withEndpoint(endpoint)
                 .withDescription("Relay-mode LED feedback relation")
                 .withCategory("config"),
+            ...wsDisabledRelayExposes(endpoint),
         ]),
         e.action(ws01EndpointActions(relayCount)),
         e.action_duration(),
@@ -926,7 +1022,13 @@ export const definitions: DefinitionWithExtend[] = [
         vendor: "TERNCY",
         description: "1-gang no-neutral wall switch",
         fromZigbee: [fzLocal.ws01_action, fzLocal.ws01_switch_config],
-        toZigbee: [tzLocal.ws01_operation_mode, tzLocal.ws01_wireless_led_status, tzLocal.ws01_led_feedback_mode],
+        toZigbee: [
+            tzLocal.ws01_operation_mode,
+            tzLocal.ws01_wireless_led_status,
+            tzLocal.ws01_led_feedback_mode,
+            tzLocal.ws_disable_relay,
+            tzLocal.ws_relay_state_when_disabled,
+        ],
         exposes: (device, options) => ws01Exposes(1),
         extend: [terncyExtend.addClusterAduroSmart(), m.deviceEndpoints({endpoints: WS01_ENDPOINTS}), m.onOff({endpointNames: ["l1"]})],
         meta: {multiEndpoint: true},
@@ -937,7 +1039,13 @@ export const definitions: DefinitionWithExtend[] = [
         vendor: "TERNCY",
         description: "2-gang no-neutral wall switch",
         fromZigbee: [fzLocal.ws01_action, fzLocal.ws01_switch_config],
-        toZigbee: [tzLocal.ws01_operation_mode, tzLocal.ws01_wireless_led_status, tzLocal.ws01_led_feedback_mode],
+        toZigbee: [
+            tzLocal.ws01_operation_mode,
+            tzLocal.ws01_wireless_led_status,
+            tzLocal.ws01_led_feedback_mode,
+            tzLocal.ws_disable_relay,
+            tzLocal.ws_relay_state_when_disabled,
+        ],
         exposes: (device, options) => ws01Exposes(2),
         extend: [terncyExtend.addClusterAduroSmart(), m.deviceEndpoints({endpoints: WS01_ENDPOINTS}), m.onOff({endpointNames: ["l1", "l2"]})],
         meta: {multiEndpoint: true},
@@ -948,7 +1056,13 @@ export const definitions: DefinitionWithExtend[] = [
         vendor: "TERNCY",
         description: "3-gang no-neutral wall switch",
         fromZigbee: [fzLocal.ws01_action, fzLocal.ws01_switch_config],
-        toZigbee: [tzLocal.ws01_operation_mode, tzLocal.ws01_wireless_led_status, tzLocal.ws01_led_feedback_mode],
+        toZigbee: [
+            tzLocal.ws01_operation_mode,
+            tzLocal.ws01_wireless_led_status,
+            tzLocal.ws01_led_feedback_mode,
+            tzLocal.ws_disable_relay,
+            tzLocal.ws_relay_state_when_disabled,
+        ],
         exposes: (device, options) => ws01Exposes(3),
         extend: [terncyExtend.addClusterAduroSmart(), m.deviceEndpoints({endpoints: WS01_ENDPOINTS}), m.onOff({endpointNames: ["l1", "l2", "l3"]})],
         meta: {multiEndpoint: true},
@@ -959,7 +1073,13 @@ export const definitions: DefinitionWithExtend[] = [
         vendor: "TERNCY",
         description: "4-gang no-neutral wall switch",
         fromZigbee: [fzLocal.ws01_action, fzLocal.ws01_switch_config],
-        toZigbee: [tzLocal.ws01_operation_mode, tzLocal.ws01_wireless_led_status, tzLocal.ws01_led_feedback_mode],
+        toZigbee: [
+            tzLocal.ws01_operation_mode,
+            tzLocal.ws01_wireless_led_status,
+            tzLocal.ws01_led_feedback_mode,
+            tzLocal.ws_disable_relay,
+            tzLocal.ws_relay_state_when_disabled,
+        ],
         exposes: (device, options) => ws01Exposes(4),
         extend: [
             terncyExtend.addClusterAduroSmart(),
@@ -974,7 +1094,13 @@ export const definitions: DefinitionWithExtend[] = [
         vendor: "TERNCY",
         description: "1-gang neutral wall switch",
         fromZigbee: [fzLocal.ws01_action, fzLocal.ws01_switch_config],
-        toZigbee: [tzLocal.ws01_operation_mode, tzLocal.ws01_wireless_led_status, tzLocal.ws01_led_feedback_mode],
+        toZigbee: [
+            tzLocal.ws01_operation_mode,
+            tzLocal.ws01_wireless_led_status,
+            tzLocal.ws01_led_feedback_mode,
+            tzLocal.ws_disable_relay,
+            tzLocal.ws_relay_state_when_disabled,
+        ],
         exposes: (device, options) => ws01Exposes(1),
         extend: [terncyExtend.addClusterAduroSmart(), m.deviceEndpoints({endpoints: WS01_ENDPOINTS}), m.onOff({endpointNames: ["l1"]})],
         meta: {multiEndpoint: true},
@@ -985,7 +1111,13 @@ export const definitions: DefinitionWithExtend[] = [
         vendor: "TERNCY",
         description: "2-gang neutral wall switch",
         fromZigbee: [fzLocal.ws01_action, fzLocal.ws01_switch_config],
-        toZigbee: [tzLocal.ws01_operation_mode, tzLocal.ws01_wireless_led_status, tzLocal.ws01_led_feedback_mode],
+        toZigbee: [
+            tzLocal.ws01_operation_mode,
+            tzLocal.ws01_wireless_led_status,
+            tzLocal.ws01_led_feedback_mode,
+            tzLocal.ws_disable_relay,
+            tzLocal.ws_relay_state_when_disabled,
+        ],
         exposes: (device, options) => ws01Exposes(2),
         extend: [terncyExtend.addClusterAduroSmart(), m.deviceEndpoints({endpoints: WS01_ENDPOINTS}), m.onOff({endpointNames: ["l1", "l2"]})],
         meta: {multiEndpoint: true},
@@ -996,7 +1128,13 @@ export const definitions: DefinitionWithExtend[] = [
         vendor: "TERNCY",
         description: "3-gang neutral wall switch",
         fromZigbee: [fzLocal.ws01_action, fzLocal.ws01_switch_config],
-        toZigbee: [tzLocal.ws01_operation_mode, tzLocal.ws01_wireless_led_status, tzLocal.ws01_led_feedback_mode],
+        toZigbee: [
+            tzLocal.ws01_operation_mode,
+            tzLocal.ws01_wireless_led_status,
+            tzLocal.ws01_led_feedback_mode,
+            tzLocal.ws_disable_relay,
+            tzLocal.ws_relay_state_when_disabled,
+        ],
         exposes: (device, options) => ws01Exposes(3),
         extend: [terncyExtend.addClusterAduroSmart(), m.deviceEndpoints({endpoints: WS01_ENDPOINTS}), m.onOff({endpointNames: ["l1", "l2", "l3"]})],
         meta: {multiEndpoint: true},
@@ -1007,7 +1145,13 @@ export const definitions: DefinitionWithExtend[] = [
         vendor: "TERNCY",
         description: "4-gang neutral wall switch",
         fromZigbee: [fzLocal.ws01_action, fzLocal.ws01_switch_config],
-        toZigbee: [tzLocal.ws01_operation_mode, tzLocal.ws01_wireless_led_status, tzLocal.ws01_led_feedback_mode],
+        toZigbee: [
+            tzLocal.ws01_operation_mode,
+            tzLocal.ws01_wireless_led_status,
+            tzLocal.ws01_led_feedback_mode,
+            tzLocal.ws_disable_relay,
+            tzLocal.ws_relay_state_when_disabled,
+        ],
         exposes: (device, options) => ws01Exposes(4),
         extend: [
             terncyExtend.addClusterAduroSmart(),
@@ -1114,7 +1258,13 @@ export const definitions: DefinitionWithExtend[] = [
         vendor: "TERNCY",
         description: "3-gang neutral wall switch",
         fromZigbee: [fzLocal.ws07_action, fzLocal.ws01_switch_config],
-        toZigbee: [tzLocal.ws07_operation_mode, tzLocal.ws07_wireless_led_status, tzLocal.ws07_led_feedback_mode],
+        toZigbee: [
+            tzLocal.ws07_operation_mode,
+            tzLocal.ws07_wireless_led_status,
+            tzLocal.ws07_led_feedback_mode,
+            tzLocal.ws_disable_relay,
+            tzLocal.ws_relay_state_when_disabled,
+        ],
         exposes: [
             exposes
                 .enum("operation_mode", ea.STATE_SET, ["control_relay", "wireless"])
@@ -1161,6 +1311,7 @@ export const definitions: DefinitionWithExtend[] = [
                 .withEndpoint("l3")
                 .withDescription("Relay-mode LED feedback relation")
                 .withCategory("config"),
+            ...["l1", "l2", "l3"].flatMap((endpoint) => wsDisabledRelayExposes(endpoint)),
             e.action(ws07EndpointActions()),
             e.action_duration(),
         ],
